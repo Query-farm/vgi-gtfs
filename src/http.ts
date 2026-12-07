@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { field, hostedModeEnabled, type SecretTypeDescriptor, schema, secretsOfType, utf8 } from "@query-farm/vgi";
+import { isCommuterSample } from "./commuter_samples.ts";
 import { sampleBytes } from "./samples.ts";
 
 export const MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024;
@@ -37,7 +38,7 @@ export function configuredFeeds(): Record<string, string> {
 }
 
 export function resolveSource(source: string): string {
-  if (source === "sample:schedule" || source === "sample:realtime") return source;
+  if (source === "sample:schedule" || source === "sample:realtime" || isCommuterSample(source)) return source;
   if (!source.trim()) throw new Error("A nonempty feed URL, local path, or @configured-name is required");
   const restricted = hostedModeEnabled() || process.env.GTFS_RESTRICT_SOURCES === "1";
   let resolved = source;

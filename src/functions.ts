@@ -1,10 +1,47 @@
 import { batchFromColumns, defineTableFunction, utf8 } from "@query-farm/vgi";
 import { BATCH_SIZE, big, type Column, columnsFromRows, outputSchema, SQL_TYPES, str } from "./data.ts";
 import { loadFeed, resolveSource } from "./http.ts";
-import { docs, SEMANTICS } from "./meta.ts";
+import { docs } from "./meta.ts";
 import { REALTIME_COLUMNS, realtimeBatches } from "./realtime.ts";
 import { snapshotStore } from "./snapshots.ts";
 import { archiveFiles, STATIC_COLUMNS, scheduleRows, staticBatches } from "./static.ts";
+
+const TABLE_GUIDANCE: Record<string, string> = {
+  agency:
+    "Agency timezone defines schedule service days. Join agency_id to routes where supplied. The catalog name gtfs is unrelated to agency_id.",
+  stops:
+    "Stops include stations and platforms. parent_station links a platform to a station; join stop_id to stop_times within the same dataset.",
+  routes:
+    "Join route_id to trips within the same source dataset. route_type uses GTFS codes (1=subway, 2=rail, 3=bus). Express variants such as 6X have distinct IDs.",
+  trips:
+    "trip_short_name is the passenger train number; trip_headsign is the destination. Join route_id to routes, trip_id to stop_times, and service_id to calendar/calendar_dates, always within the same source dataset. direction_id is 0 or 1, not a universal compass direction.",
+  stop_times:
+    "Scheduled arrival_time and departure_time are service-day HH:MM:SS strings that may exceed 24:00:00. Order a trip by stop_sequence. For overnight times, add the parsed hours, minutes and seconds as intervals to the service date; include calendar exceptions for that service day. Filter trip_id or stop_id before scanning large feeds to reduce snapshot storage; SQL LIMIT does not reduce the download. Join trip_id to trips or stop_id to stops within the same source dataset.",
+  calendar:
+    "Each service_id has weekday flags (1=operates, 0=does not), with inclusive start_date/end_date in YYYYMMDD. Join service_id to trips and apply calendar_dates exceptions. An absent optional calendar.txt returns zero rows, including in sample:schedule, whose service is defined only by calendar_dates. Zero weekly calendars does not mean no service.",
+  calendar_dates:
+    "date is YYYYMMDD; exception_type 1 adds service, 2 removes it. Join service_id to trips within the same source dataset. These exceptions supplement calendar and may define all service when calendar.txt is absent.",
+  trip_updates:
+    "One row per trip update, including cancellations with no stop predictions. Match trip_id to the same schedule dataset and service date. delay is nullable signed seconds; zero is distinct from unknown.",
+  arrivals:
+    "One row per predicted stop update. arrival_time/departure_time are nullable `BIGINT` Unix seconds; convert with to_timestamp(). Delay-only updates do not imply timestamps. Keep skipped and NO_DATA stops visible; arrival_delay zero is a reported on-time prediction, not a default. Resolve station platforms via stops.parent_station, filter start_date for the service day, compare feed_timestamp with the evaluation time, and use stop_times.pickup_type for boarding eligibility.",
+  vehicles:
+    "One row per vehicle report. Coordinates, timestamp and occupancy can be absent. A missing position remains NULL. Match trip_id or route_id only within the corresponding dataset.",
+  alerts:
+    "One row per alert, including future notices. header_text and description_text prefer English; JSON columns preserve every translation, active period and informed selector. Raw alerts do not filter by time or summarize status; apply the active periods and affected selectors for commuter questions. In active_periods_json, start is inclusive and end exclusive; absent bounds are open and an empty array means active while published. In informed_entities_json, camelCase selector fields are ANDed and selectors are ORed. Include station/platform and agency-wide scope; a route-plus-stop selector must match both.",
+  shapes:
+    "Ordered points for a route shape; shape_dist_traveled uses the feed's own distance units. Join shape_id to trips, order by shape_pt_sequence.",
+  frequencies:
+    "Headways for trip templates; start_time/end_time are service-day strings. exact_times distinguishes fixed departures from approximate frequency service. These are schedules, not live predictions.",
+  transfers:
+    "Transfer rules between stops, routes or trips. min_transfer_time is seconds. Select the most specific applicable rule: both trips, trip plus route, one trip, both routes, one route, then stops only. This reader returns raw rules without applying that precedence. See https://gtfs.org/documentation/schedule/reference/#transferstxt. A permitted transfer does not guarantee a connection; this function is not a journey planner.",
+  feed_info:
+    "Publisher, language, validity dates and version for the schedule archive. Dates are YYYYMMDD. This describes a schedule release, not live feed freshness.",
+  files:
+    "List archive members without inflating their contents. Sizes are bytes. Use this to find optional GTFS files before reading them.",
+  schedule_rows:
+    "Read a chosen root-level .txt member with row_number and row_json. Each original CSV field remains text, including empty strings. Use this for extra fields and GTFS extensions not covered by typed readers.",
+};
 
 export const EXTRA_COLUMNS: Record<string, Column[]> = {
   files: [
@@ -86,7 +123,7 @@ export function dataFunction(table: string) {
     argDefaults: Object.fromEntries(filters.map((f) => [f, ""])),
     argDocs: {
       source:
-        "Required HTTP(S) feed URL, local file, @configured-name, or explicit sample:schedule/sample:realtime demonstration.",
+        "Required HTTP(S) feed URL, local file, @configured-name, or exact bundled sample name: sample:schedule, sample:realtime, sample:commuter-schedule, sample:commuter-realtime, sample:commuter-stale or sample:commuter-empty. These are different fixtures; use the requested name.",
       ...(raw ? { filename: "Root-level .txt member name from files(source), for example fare_products.txt." } : {}),
       ...Object.fromEntries(
         filters.map((f) => [f, `Exact ${f} filter before snapshot storage; empty selects all rows.`]),
@@ -152,7 +189,17 @@ export function dataFunction(table: string) {
       ...docs(
         `${name.replaceAll("_", " ")} reader`,
         realtime ? "realtime" : Object.hasOwn(EXTRA_COLUMNS, table) ? "inspection" : "schedule",
-        `${description}. Call gtfs.main.${name}(source${raw ? ", filename" : ""})${filters.length ? ` with optional ${filters.join(", ")} filters` : ""}. ${SEMANTICS}`,
+        `${description}. This is a table function; inspect it with describe_function. Call gtfs.main.${name}(source${raw ? ", filename" : ""})${filters.length ? ` with optional named filters ${filters.map((f) => `${f} := ''`).join(", ")} (empty means all rows)` : ""}. ` +
+          `Use '${sample}' for a bundled synthetic example. ` +
+          (realtime
+            ? "This reader requires protobuf: commuter sources are sample:commuter-realtime, sample:commuter-stale and sample:commuter-empty. Schedule ZIPs are invalid here. "
+            : "This reader requires a schedule ZIP. sample:commuter-schedule supplies commuter scenarios; optional shapes, frequencies, transfers and feed_info are absent there. Realtime sources are invalid here. ") +
+          "Trusted local sources may be HTTP(S) URLs or files. HTTP/Orchard sources must be an operator-approved @name or an exact bundled sample name. HTTP credentials use a gtfs_http secret scoped to an exact origin. NULL arguments are rejected. " +
+          `${TABLE_GUIDANCE[table]} ` +
+          "Missing values stay NULL; IDs remain text. Join only matching datasets and service dates. Each call fetches an independent snapshot. " +
+          (realtime ? "Use feed_timestamp to assess live data age. " : "") +
+          "Output columns: " +
+          columns.map((c) => `\`${c.name}\` (\`${SQL_TYPES[c.kind]}\`): ${c.description}`).join(" "),
         ["gtfs", "transit", table, realtime ? "realtime" : "schedule"],
       ),
       "vgi.result_columns_schema": JSON.stringify(

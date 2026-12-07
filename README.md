@@ -146,3 +146,13 @@ The project was initialized from `Query-farm/vgi-starter-typescript` template 1.
 ## Support
 
 Source and releases: [vgi-gtfs](https://github.com/Query-farm/vgi-gtfs). Report defects through [GitHub issues](https://github.com/Query-farm/vgi-gtfs/issues) with the worker version, query, and redacted diagnostics. Provider credentials and API access are managed by the provider. Maintenance is best effort; no response-time SLA is offered. For deployment and verification details, see [ORCHARD.md](ORCHARD.md).
+
+## Commuter agent validation
+
+Ten commuter questions supplement the feed-reader checks. They cover station/platform lookup, the next two boardable departures in the requested direction, cancellation, unknown and delay-only predictions, calendar exceptions, overnight service, active route/station/agency alerts, stale feeds, empty live feeds, and a train's scheduled stops. The data is fictional; these tests do not assert that any particular real agency trip is running.
+
+The exact bundled sources are `sample:commuter-schedule`, `sample:commuter-realtime`, `sample:commuter-stale`, and `sample:commuter-empty`. They work in hosted mode without credentials and do not authorize any additional URLs or files. Regenerate them with `bun run test/write_commuter_samples.ts`. Source scenarios are in `tests/commuter_fixture.ts`; questions are public in `src/commuter_tasks.ts`, while reference SQL and expected results remain in private test files.
+
+Run `make check test-stock` for deterministic unit and SQL checks, and `make lint-ai` for fresh LLM questions and documentation review (cached AI verdicts are disabled). The agent has up to 24 discovery/query steps and one attempt per question; graders compare results with private reference SQL, and every question must pass. `vgi-lint simulate bin/vgi-gtfs-worker --verify-references` checks the grader queries independently. Commuter SQL assertions also run on the isolated standalone artifact with `make test-artifact`.
+
+These workers expose the data an LLM can query. They do not provide a transfer-routing engine, guarantee connections, infer live service from an empty feed, or establish current elevator accessibility from static stop fields. Synthetic IDs match deliberately; live schedule/realtime joins must use compatible datasets, identifiers and service dates.

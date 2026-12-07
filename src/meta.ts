@@ -1,5 +1,5 @@
 import { field, type VgiDataType, type VgiField } from "@query-farm/vgi";
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 export const SOURCE_URL = process.env.GTFS_SOURCE_URL ?? "https://github.com/Query-farm/vgi-gtfs";
 export const CATEGORIES = [
   {
