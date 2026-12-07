@@ -13,5 +13,10 @@
   "optional_files": [
     ".github/workflows/nightly.yml",
     ".github/dependabot.yml"
-  ]
+  ],
+  "name": "gtfs",
+  "repo": "Query-farm/vgi-gtfs",
+  "initialized": "2026-12-06",
+  "bootstrap_source": "https://github.com/Query-farm/vgi-starter-typescript",
+  "bootstrap_commit": "ef552bb3d0df47616d1fea140eb6a9efbd8af594"
 }

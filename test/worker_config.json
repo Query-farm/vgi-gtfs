@@ -1,0 +1,6 @@
+{
+  "repo": "vgi-gtfs",
+  "catalog": "gtfs",
+  "schedule": "@schedule",
+  "realtime": "@realtime"
+}

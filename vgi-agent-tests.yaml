@@ -1,16 +1,35 @@
-# Private graders for the public vgi.agent_test_tasks in the worker's catalog metadata.
-# `vgi-lint lint --ai` runs an agent on each prompt and grades it with check_sql.
-# See https://github.com/Query-farm/vgi-lint-check (VGI920).
 tasks:
-  - name: formal_greeting
-    reference_sql: SELECT starter.main.greet('Grace', 'formal') AS greeting
-  - name: sum_of_squares
-    reference_sql: SELECT sum(squared) AS total FROM starter.main.sequence_table(10)
-  - name: stepped_sequence
-    reference_sql: SELECT n FROM starter.main.sequence_table(4, step := 5) ORDER BY n
-  # Reads the public demo API (https://vgi-starter-api.query-farm.services/v1).
-  - name: items_per_category
-    check_sql: >-
-      SELECT count(*) = 3 AND sum(items) = 25
-      FROM (SELECT category, count(*) AS items
-            FROM starter.main.fetch_items('https://vgi-starter-api.query-farm.services/v1') GROUP BY category)
+  - name: agencies
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.agencies('sample:schedule')
+  - name: stops
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.stops('sample:schedule')
+  - name: routes
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.routes('sample:schedule')
+  - name: trips
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.trips('sample:schedule')
+  - name: stop_times
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.stop_times('sample:schedule')
+  - name: calendar
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.calendar('sample:schedule')
+  - name: calendar_dates
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.calendar_dates('sample:schedule')
+  - name: shapes
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.shapes('sample:schedule')
+  - name: frequencies
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.frequencies('sample:schedule')
+  - name: transfers
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.transfers('sample:schedule')
+  - name: feed_info
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.feed_info('sample:schedule')
+  - name: trip_updates
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.trip_updates('sample:realtime')
+  - name: arrivals
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.arrivals('sample:realtime')
+  - name: vehicles
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.vehicles('sample:realtime')
+  - name: alerts
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.alerts('sample:realtime')
+  - name: files
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.files('sample:schedule')
+  - name: schedule_rows
+    reference_sql: SELECT count(*) AS rows FROM gtfs.main.schedule_rows('sample:schedule', 'fare_products.txt')

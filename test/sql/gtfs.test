@@ -1,0 +1,196 @@
+# Offline GTFS and GTFS-Realtime assertions for gtfs; stdio, launch, and HTTP.
+require vgi
+
+statement ok
+LOAD json;
+
+require-env GTFS_WORKER
+
+require-env GTFS_FIXTURE
+
+statement ok
+ATTACH 'gtfs' (TYPE vgi, LOCATION '{GTFS_WORKER}');
+
+query I
+SELECT count(*) > 0 FROM gtfs.main.files('sample:schedule');
+----
+true
+
+query TTI
+SELECT stop_id, stop_name, stop_lat IS NULL FROM gtfs.main.stops('@schedule') WHERE stop_id = '001';
+----
+001	Grand Central, Main	false
+
+query II
+SELECT count(*), max(stop_sequence) FROM gtfs.main.stop_times('@schedule');
+----
+5005	5005
+
+query TT
+SELECT min(arrival_time), max(departure_time) FROM gtfs.main.stop_times('@schedule');
+----
+25:10:00	25:11:00
+
+query I
+SELECT count(*) FROM gtfs.main.stop_times('@schedule', trip_id := 'missing');
+----
+0
+
+query I
+SELECT count(*) FROM gtfs.main.calendar('@schedule');
+----
+0
+
+query TTI
+SELECT service_id, date, exception_type FROM gtfs.main.calendar_dates('@schedule') ORDER BY date;
+----
+WK	20261206	1
+WK	20261207	2
+
+query TT
+SELECT agency_id, agency_timezone FROM gtfs.main.agencies('@schedule');
+----
+A	America/New_York
+
+query TTI
+SELECT t.trip_id, r.route_short_name, t.direction_id FROM gtfs.main.trips('@schedule', route_id := 'R1') t JOIN gtfs.main.routes('@schedule') r USING (route_id) ORDER BY t.trip_id;
+----
+0007	1	0
+0008	1	1
+
+query TIIIII
+SELECT stop_id, arrival_time, arrival_delay, departure_time, departure_delay, direction_id FROM gtfs.main.arrivals('@realtime') WHERE stop_id = '001';
+----
+001	1796580060	0	NULL	-30	0
+
+query TTTI
+SELECT trip_id, stop_id, stop_relationship, arrival_time FROM gtfs.main.arrivals('@realtime') WHERE stop_id = '002';
+----
+0007	002	SKIPPED	NULL
+
+query TTI
+SELECT trip_id, trip_relationship, stop_update_count FROM gtfs.main.trip_updates('@realtime', trip_id := '0008');
+----
+0008	CANCELED	0
+
+query II
+SELECT count(*), max(stop_sequence) FROM gtfs.main.arrivals('@large');
+----
+5005	5005
+
+query I
+SELECT count(*) FROM gtfs.main.arrivals('@empty');
+----
+0
+
+query I
+SELECT count(*) FROM gtfs.main.arrivals('@realtime', stop_id := 'unknown');
+----
+0
+
+query TIII
+SELECT vehicle_id, latitude IS NULL, longitude IS NULL, current_status IS NULL FROM gtfs.main.vehicles('@realtime') ORDER BY vehicle_id;
+----
+V1	false	false	true
+V2	true	true	true
+
+query TII
+SELECT header_text, json_array_length(informed_entities_json), json_array_length(active_periods_json) FROM gtfs.main.alerts('@realtime');
+----
+Track work	2	2
+
+statement error
+SELECT count(*) FROM gtfs.main.stops('unknown');
+----
+<REGEX>:.*
+
+statement error
+SELECT count(*) FROM gtfs.main.stops('@realtime');
+----
+<REGEX>:.*
+
+statement error
+SELECT count(*) FROM gtfs.main.stops(NULL);
+----
+<REGEX>:.*
+
+statement error
+SELECT count(*) FROM gtfs.main.stops('@bad');
+----
+HTTP 403
+
+statement error
+SELECT count(*) FROM gtfs.main.stops('@html');
+----
+Expected a GTFS ZIP
+
+statement error
+SELECT count(*) FROM gtfs.main.stops('ftp://example.com');
+----
+<REGEX>:.*
+
+query IT
+SELECT count(*), max(shape_id) FROM gtfs.main.shapes('@schedule');
+----
+2	S1
+
+query IT
+SELECT headway_secs, start_time FROM gtfs.main.frequencies('@schedule');
+----
+600	25:00:00
+
+query II
+SELECT transfer_type, min_transfer_time FROM gtfs.main.transfers('@schedule');
+----
+2	120
+
+query TT
+SELECT feed_lang,feed_version FROM gtfs.main.feed_info('@schedule');
+----
+en	test-v1
+
+query IT
+SELECT row_number, json_extract_string(row_json,'$.amount') FROM gtfs.main.schedule_rows('@schedule','fare_products.txt');
+----
+1	2.50
+
+query I
+SELECT count(*) FROM gtfs.main.files('@schedule');
+----
+11
+
+statement error
+SELECT count(*) FROM gtfs.main.stop_times('@malformed');
+----
+Invalid GTFS CSV
+
+statement error
+SELECT count(*) FROM gtfs.main.schedule_rows('@schedule','../stops.txt');
+----
+root-level
+
+statement error
+SELECT count(*) FROM gtfs.main.stops('{GTFS_FIXTURE}/data.zip');
+----
+operator-approved
+
+statement error
+SELECT count(*) FROM gtfs.main.stops('/etc/passwd');
+----
+operator-approved
+
+statement error
+SELECT count(*) FROM gtfs.main.arrivals('@auth');
+----
+HTTP 401
+
+statement ok
+CREATE SECRET feed_fixture (TYPE gtfs_http, ORIGIN '{GTFS_FIXTURE}', BEARER_TOKEN 'test-token');
+
+query I
+SELECT count(*) FROM gtfs.main.arrivals('@auth');
+----
+3
+
+statement ok
+DROP SECRET feed_fixture;

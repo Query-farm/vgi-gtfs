@@ -1,58 +1,59 @@
-/**
- * Assemble the functions into the catalog DuckDB attaches.
- *
- * To add a function: write it (see `greet.ts` / `sequence.ts` /
- * `fetch_items.ts`), then add it to `FUNCTIONS` below.
- */
-
 import type { CatalogDescriptor, VgiFunction } from "@query-farm/vgi";
-import { API_SECRET_TYPE, fetchItems } from "./fetch_items.ts";
-import { greet, greetWithStyle } from "./greet.ts";
-import { CATALOG_COMMENT, CATALOG_NAME, CATALOG_TAGS, SCHEMA_COMMENT, SCHEMA_TAGS, SOURCE_URL } from "./meta.ts";
-import { sequenceTable } from "./sequence.ts";
-
-export const FUNCTIONS: VgiFunction[] = [greet, greetWithStyle, sequenceTable, fetchItems];
-
-interface Example {
-  description: string;
-  sql: string;
-}
-
-/**
- * Publish each function's examples as `vgi.example_queries` (with descriptions).
- *
- * Overloads share one SQL name, so their examples are merged per name.
- * Returns every example, for the schema-level list.
- */
-function stampExampleQueries(functions: VgiFunction[]): Example[] {
-  const byName = new Map<string, Example[]>();
-  for (const fn of functions) {
-    const bucket = byName.get(fn.meta.name) ?? [];
-    byName.set(fn.meta.name, bucket);
-    for (const ex of fn.meta.examples ?? []) {
-      if (!bucket.some((e) => e.sql === ex.sql)) bucket.push({ description: ex.description, sql: ex.sql });
-    }
-  }
-  for (const fn of functions) {
-    fn.meta.tags = { ...fn.meta.tags, "vgi.example_queries": JSON.stringify(byName.get(fn.meta.name)) };
-  }
-  return [...byName.values()].flat();
-}
-
-const ALL_EXAMPLES = stampExampleQueries(FUNCTIONS);
-
+import { dataFunction, EXTRA_COLUMNS } from "./functions.ts";
+import { HTTP_SECRET } from "./http.ts";
+import { CATALOG_DOC_LLM, CATEGORIES, docs, SOURCE_URL } from "./meta.ts";
+import { REALTIME_COLUMNS } from "./realtime.ts";
+import { STATIC_COLUMNS } from "./static.ts";
+export const FUNCTIONS: VgiFunction[] = [
+  ...Object.keys(STATIC_COLUMNS),
+  ...Object.keys(REALTIME_COLUMNS),
+  ...Object.keys(EXTRA_COLUMNS),
+].map(dataFunction);
+const examples = FUNCTIONS.flatMap((f) => {
+  f.meta.tags = { ...f.meta.tags, "vgi.example_queries": JSON.stringify(f.meta.examples ?? []) };
+  return f.meta.examples ?? [];
+});
+const tags = docs("GTFS feeds", "", CATALOG_DOC_LLM, ["gtfs", "gtfs-realtime", "transit", "schedules", "protobuf"]);
+delete tags["vgi.category"];
+tags["vgi.doc_md"] =
+  `# GTFS\n\nRead transit schedules and live snapshots from feeds you supply.\n\n${CATALOG_DOC_LLM}\n\nFormats: [GTFS Schedule](https://gtfs.org/documentation/schedule/reference/) and [GTFS-Realtime](https://gtfs.org/documentation/realtime/reference/).`;
 export const CATALOG: CatalogDescriptor = {
-  name: CATALOG_NAME,
-  comment: CATALOG_COMMENT,
-  sourceUrl: SOURCE_URL,
-  tags: CATALOG_TAGS,
-  secretTypes: [API_SECRET_TYPE],
+  name: "gtfs",
+  comment: "Generic GTFS schedule archives and live protobuf snapshots exposed as typed SQL relations.",
+  sourceUrl: SOURCE_URL || "https://gtfs.org/documentation/",
+  tags: {
+    ...tags,
+    "vgi.subtitle": "Explore transit schedules, geometry, arrival predictions, vehicle positions and service alerts.",
+    "vgi.license": "0BSD",
+    "vgi.author": "GTFS worker contributors",
+    "vgi.copyright": "Copyright 2026 GTFS worker contributors",
+    "vgi.icon_url": "https://query.farm/media-kit/products/vgi/vgi-logo.png",
+    ...(SOURCE_URL
+      ? {
+          "vgi.source_url": SOURCE_URL,
+          "vgi.support_contact": `${SOURCE_URL}/issues`,
+          "vgi.support_policy_url": `${SOURCE_URL}#support`,
+        }
+      : {}),
+    "vgi.agent_test_tasks": JSON.stringify(
+      FUNCTIONS.map((f) => ({
+        name: f.meta.name,
+        prompt: `Using the gtfs worker, count ${f.meta.name} rows in the bundled synthetic ${Object.hasOwn(REALTIME_COLUMNS, f.meta.name) ? "sample:realtime" : "sample:schedule"} feed${f.meta.name === "schedule_rows" ? ", selecting fare_products.txt" : ""}.`,
+      })),
+    ),
+  },
+  secretTypes: [HTTP_SECRET],
   schemas: [
     {
       path: ["main"],
-      comment: SCHEMA_COMMENT,
+      comment: "Typed schedules, realtime snapshots, archive inspection and additional CSV fields.",
       functions: FUNCTIONS,
-      tags: { ...SCHEMA_TAGS, "vgi.example_queries": JSON.stringify(ALL_EXAMPLES) },
+      tags: {
+        ...tags,
+        domain: "transportation",
+        "vgi.categories": JSON.stringify(CATEGORIES),
+        "vgi.example_queries": JSON.stringify(examples),
+      },
     },
   ],
 };

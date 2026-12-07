@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "catalog": "gtfs",
+  "worker": [
+    "bin/vgi-gtfs-worker"
+  ],
+  "checks": [
+    {
+      "name": "stops",
+      "sql": "SELECT stop_id,stop_name,stop_lat FROM gtfs.main.stops('test/fixtures/schedule.zip') WHERE stop_id='001'",
+      "rows": [
+        [
+          "001",
+          "Grand Central, Main",
+          40.75
+        ]
+      ]
+    },
+    {
+      "name": "schedule batches",
+      "sql": "SELECT count(*),max(stop_sequence),min(arrival_time) FROM gtfs.main.stop_times('test/fixtures/schedule.zip')",
+      "rows": [
+        [
+          5005,
+          5005,
+          "25:10:00"
+        ]
+      ]
+    },
+    {
+      "name": "unknown and zero",
+      "sql": "SELECT arrival_time,arrival_delay,departure_time,departure_delay FROM gtfs.main.arrivals('test/fixtures/realtime.pb',stop_id := '001')",
+      "rows": [
+        [
+          1796580060,
+          0,
+          null,
+          -30
+        ]
+      ]
+    },
+    {
+      "name": "realtime batches",
+      "sql": "SELECT count(*),max(stop_sequence) FROM gtfs.main.arrivals('test/fixtures/large.pb')",
+      "rows": [
+        [
+          5005,
+          5005
+        ]
+      ]
+    },
+    {
+      "name": "cancellation",
+      "sql": "SELECT trip_id,trip_relationship,stop_update_count FROM gtfs.main.trip_updates('test/fixtures/realtime.pb',trip_id := '0008')",
+      "rows": [
+        [
+          "0008",
+          "CANCELED",
+          0
+        ]
+      ]
+    },
+    {
+      "name": "empty feed",
+      "sql": "SELECT count(*) FROM gtfs.main.arrivals('test/fixtures/empty.pb')",
+      "rows": [
+        [
+          0
+        ]
+      ]
+    },
+    {
+      "name": "missing position",
+      "sql": "SELECT vehicle_id,latitude,longitude FROM gtfs.main.vehicles('test/fixtures/realtime.pb') WHERE vehicle_id='V2'",
+      "rows": [
+        [
+          "V2",
+          null,
+          null
+        ]
+      ]
+    },
+    {
+      "name": "alerts",
+      "sql": "SELECT header_text FROM gtfs.main.alerts('test/fixtures/realtime.pb')",
+      "rows": [
+        [
+          "Track work"
+        ]
+      ]
+    },
+    {
+      "name": "additional CSV columns",
+      "sql": "SELECT row_number,json_extract_string(row_json,'$.amount') FROM gtfs.main.schedule_rows('test/fixtures/schedule.zip','fare_products.txt')",
+      "rows": [
+        [
+          1,
+          "2.50"
+        ]
+      ]
+    },
+    {
+      "name": "shape geometry",
+      "sql": "SELECT shape_id,shape_pt_sequence,shape_dist_traveled FROM gtfs.main.shapes('test/fixtures/schedule.zip') ORDER BY shape_pt_sequence",
+      "rows": [
+        [
+          "S1",
+          1,
+          0
+        ],
+        [
+          "S1",
+          2,
+          1.4
+        ]
+      ]
+    },
+    {
+      "name": "bundle works without filesystem fixtures",
+      "sql": "SELECT count(*) FROM gtfs.main.arrivals('sample:realtime')",
+      "rows": [
+        [
+          3
+        ]
+      ]
+    },
+    {
+      "name": "join schedule tables",
+      "sql": "SELECT t.trip_id,r.route_short_name FROM gtfs.main.trips('sample:schedule') t JOIN gtfs.main.routes('sample:schedule') r USING(route_id) ORDER BY t.trip_id",
+      "rows": [
+        [
+          "0007",
+          "1"
+        ],
+        [
+          "0008",
+          "1"
+        ]
+      ]
+    }
+  ]
+}
